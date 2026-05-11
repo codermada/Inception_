@@ -1,0 +1,169 @@
+
+volumes:
+        wordpress:
+                name: wordpress
+                driver: local
+                driver_opts:
+                        device: ~/data/bonus/wordpress
+                        o: bind
+                        type: none
+        mariadb:
+                name: mariadb
+                driver: local
+                driver_opts:
+                        device: ~/data/bonus/mariadb
+                        o: bind
+                        type: none
+        adminer:
+                name: adminer
+                driver: local
+                driver_opts:
+                        device: ~/data/bonus/adminer
+                        o: bind
+                        type: none
+
+services:
+  mariadb:
+    build:
+      context: ./requirements/mariadb
+    image: mariadb
+    networks:
+      - inception
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MARIADB_DATABASE: ${DB_NAME}
+      MARIADB_USER: ${DB_USER}
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+    container_name: mariadb
+    tty: true
+    volumes:
+      - mariadb:/var/lib/mysql
+    
+
+  nginx:
+    build:
+      context: ./requirements/nginx
+    image: nginx
+    networks:
+      - inception
+    restart: unless-stopped
+    env_file:
+      - .env
+      
+    ports:
+      - "443:443"
+    depends_on:
+      - wordpress
+    container_name: nginx
+    tty: true
+    volumes:
+      - ~/data/bonus/wordpress:/var/www/html
+
+  adminer:
+    build:
+      context: ./requirements/adminer
+    image: adminer
+    networks:
+      - inception
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "444:444"
+    depends_on:
+      - wordpress
+    container_name: Adminer
+    tty: true
+    volumes:
+      - adminer:/var/www/html
+
+  static_site:
+    build:
+      context: ./requirements/static_site
+    image: static_site
+    networks:
+      - inception
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "442:442"
+    depends_on:
+      - wordpress
+    container_name: static_site
+    tty: true
+
+  redis:
+    build:
+      context: ./requirements/redis
+    image: redis
+    networks:
+      - inception
+    restart: unless-stopped
+    container_name: redis
+    tty: true
+
+  wordpress:
+    build:
+      context: ./requirements/wordpress
+    image: wordpress
+    networks:
+      - inception
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      WORDPRESS_DB_NAME: ${DB_NAME}
+      WORDPRESS_DB_USER: ${DB_USER}
+      WORDPRESS_DB_PASSWORD: ${DB_PASSWORD}
+      WORDPRESS_DB_HOST: mariadb:3306
+      WP_REDIS_HOST: redis
+      REDIS_ENABLED: 'true'
+    container_name: wordpress
+    tty: true
+    depends_on:
+      - mariadb
+      - redis
+    volumes:
+      - wordpress:/var/www/html
+
+  ftp:
+    build:
+      context: ./requirements/vsftpd
+      args:
+        FTP_PASSWORD: ${FTP_PASSWORD}
+    image: ftp
+    container_name: FTP
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - wordpress:/home/ftpuser/ftp/files
+    ports:
+      - "21:21"
+      - "21100-21110:21100-21110"
+
+  wp-cli:
+    build:
+      context: ./requirements/wp-cli
+    image: wp-cli
+    networks:
+      - inception
+    container_name: wp-cli
+    env_file:
+      - .env
+    environment:
+      WORDPRESS_DB_NAME: ${DB_NAME}
+      WORDPRESS_DB_USER: ${DB_USER}
+      WORDPRESS_DB_PASSWORD: ${DB_PASSWORD}
+      WORDPRESS_DB_HOST: mariadb:3306
+    restart: unless-stopped
+    volumes:
+      - wordpress:/wordpress
+
+networks:
+  inception:
+    driver: bridge
